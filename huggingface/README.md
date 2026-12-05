@@ -20,7 +20,7 @@ marketing digital. Tiene **12,989,760 parametros**, vocabulario SentencePiece BP
 
 Este repositorio de Hugging Face contiene el checkpoint de inferencia SFT, el
 tokenizador y su configuracion. La arquitectura, el entrenamiento, la evaluacion y la
-interfaz RAG estan en el repositorio de codigo `train-llm-from-scratch`.
+interfaz RAG estan en el [repositorio de codigo](https://github.com/yeda07/train-llm-from-scratch).
 
 ## Estado del modelo
 

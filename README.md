@@ -16,6 +16,10 @@
 > El checkpoint SFT y el tokenizador estan publicados en
 > [Hugging Face](https://huggingface.co/yeider07/train-llm-from-scratch).
 
+## Video del proyecto
+
+[Ver el video del proyecto en YouTube](https://youtu.be/q11tX_fBvd8).
+
 I implemented a transformer model from scratch using PyTorch, based on the paper [Attention is All You Need](https://arxiv.org/abs/1706.03762). You can use my scripts to train your own **billion** or **million** parameter LLM using a single GPU.
 
 This started as a pretraining tutorial. It now goes all the way from raw text to an aligned, reasoning style model, with every algorithm hand written in plain PyTorch (no `trl`, no `peft`, no `transformers`). The whole journey is one idea repeated: turn text into numbers, predict the next token, then keep changing the data and the loss until the model does what we want.

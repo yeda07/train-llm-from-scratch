@@ -13,11 +13,12 @@ license = { text = "MIT" }
 # requirements.txt with cu118 wheels; this project install does not pin a CUDA build —
 # install the right torch wheel for your machine first if needed.)
 dependencies = [
-    "torch",
+    "torch>=2.5",
     "numpy",
     "h5py",
     "tqdm",
     "tiktoken",
+    "sentencepiece>=0.2.0",
     "zstandard",
     "requests",
 ]
@@ -35,7 +36,7 @@ all = ["datasets", "wandb", "streamlit", "pandas", "altair", "mkdocs", "mkdocs-m
 # Make the existing import roots installable so `pip install -e .` removes the need for
 # `PYTHONPATH=.`. These packages already exist in the repo (additive __init__.py only).
 [tool.setuptools]
-packages = ["config", "data_loader", "src", "src.models", "src.post_training", "src.post_training.rewards", "ui"]
+packages = ["config", "data_loader", "src", "src.models", "src.post_training", "src.post_training.rewards", "src.retrieval", "src.tokenization", "ui"]
 
 [tool.setuptools.package-data]
 # ship the JSON configs alongside the package

@@ -1,7 +1,48 @@
 import torch
 import torch.nn as nn
 from src.models.attention import MultiHeadAttention
-from src.models.mlp import MLP
+from src.models.attention import GroupedQueryAttention
+from src.models.mlp import MLP, SwiGLU
+
+
+class RMSNorm(nn.Module):
+    """Root-mean-square normalization with fp32 accumulation."""
+
+    def __init__(self, dim: int, eps: float = 1e-6) -> None:
+        super().__init__()
+        self.weight = nn.Parameter(torch.ones(dim))
+        self.eps = eps
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        normalized = x.float() * torch.rsqrt(x.float().pow(2).mean(-1, keepdim=True) + self.eps)
+        return normalized.to(dtype=x.dtype) * self.weight.to(dtype=x.dtype)
+
+
+class ModernBlock(nn.Module):
+    """Pre-norm decoder block with GQA/SDPA and SwiGLU."""
+
+    def __init__(
+        self,
+        n_head: int,
+        n_embed: int,
+        n_kv_head: int,
+        intermediate_size: int,
+        rope_theta: float,
+        dropout: float,
+    ) -> None:
+        super().__init__()
+        self.ln1 = RMSNorm(n_embed)
+        self.attn = GroupedQueryAttention(n_head, n_embed, n_kv_head, rope_theta, dropout)
+        self.ln2 = RMSNorm(n_embed)
+        self.mlp = SwiGLU(n_embed, intermediate_size)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        x = x + self.attn(self.ln1(x))
+        return x + self.mlp(self.ln2(x))
+
+    def forward_embedding(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        residual = x + self.attn(self.ln1(x))
+        return self.mlp.forward_embedding(self.ln2(residual)), residual
 
 class Block(nn.Module):
     """

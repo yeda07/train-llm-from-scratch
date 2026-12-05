@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import torch
 
-from src.post_training.chat_template import EOT_ID, decode, encode_prompt
+from src.post_training.chat_template import decode, encode_prompt, get_eot_id
 from src.post_training.rollout import generate_with_logprobs
 from src.post_training.rewards import gsm8k_gold_answer, is_correct
 
@@ -63,12 +63,14 @@ def batched_generate(
             continue
         batch = torch.tensor([prompts[k] for k in idxs], dtype=torch.long, device=device)
         rb = generate_with_logprobs(model, batch, budget, temperature=temperature,
-                                    top_k=top_k, top_p=top_p, stop_tokens=(EOT_ID,), pad_id=EOT_ID)
+                                    top_k=top_k, top_p=top_p,
+                                    stop_tokens=(get_eot_id(),), pad_id=get_eot_id())
         gen = rb.sequences[:, L:]
         for row, k in enumerate(idxs):
             toks = gen[row].tolist()
-            if EOT_ID in toks:
-                toks = toks[: toks.index(EOT_ID)]
+            eot_id = get_eot_id()
+            if eot_id in toks:
+                toks = toks[: toks.index(eot_id)]
             results[k] = decode(toks)
     return [r or "" for r in results]
 

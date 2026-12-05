@@ -12,25 +12,44 @@ from __future__ import annotations
 import torch
 
 from src.models.transformer import Transformer
-from src.post_training.chat_template import EOT_ID, decode, encode_prompt, get_tokenizer
+from src.post_training.chat_template import configure_tokenizer, decode, encode_prompt, get_tokenizer
 from src.post_training.evaluation import batched_generate
 
 
-def load_model_from_ckpt(ckpt_path: str, device: str, overrides: dict | None = None) -> Transformer:
-    """Build a :class:`Transformer` from a checkpoint's stored cfg and load its backbone
-    weights (tolerates ``module.``/``transformer.`` prefixes and reward-head extras)."""
-    ck = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+def load_model_from_checkpoint(
+    ck: dict,
+    device: str,
+    overrides: dict | None = None,
+) -> Transformer:
+    """Build a model from an already-loaded checkpoint.
+
+    Keeping this separate avoids loading a large checkpoint twice in UIs that also need
+    its step, stage, and metrics metadata.
+    """
     cfg = {**(ck.get("cfg") or {}), **(overrides or {})}
+    configure_tokenizer(cfg.get("tokenizer_path"))
     model = Transformer(
         n_head=cfg.get("n_head", 16), n_embed=cfg.get("n_embed", 1024),
         context_length=cfg.get("context_length", 1024), vocab_size=cfg.get("vocab_size", 50304),
         N_BLOCKS=cfg.get("n_blocks", 24),
+        architecture=cfg.get("architecture", "legacy"),
+        n_kv_head=cfg.get("n_kv_head"),
+        intermediate_size=cfg.get("intermediate_size"),
+        rope_theta=cfg.get("rope_theta", 10_000.0),
+        dropout=cfg.get("dropout", 0.0),
+        tie_embeddings=cfg.get("tie_embeddings", False),
     )
     state = ck["model_state_dict"] if "model_state_dict" in ck else ck
     state = {k.removeprefix("module.").removeprefix("transformer."): v for k, v in state.items()}
     keys = set(model.state_dict().keys())
     model.load_state_dict({k: v for k, v in state.items() if k in keys}, strict=False)
     return model.to(device).eval()
+
+
+def load_model_from_ckpt(ckpt_path: str, device: str, overrides: dict | None = None) -> Transformer:
+    """Load a checkpoint path and construct its backbone model."""
+    ck = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+    return load_model_from_checkpoint(ck, device, overrides)
 
 
 @torch.no_grad()

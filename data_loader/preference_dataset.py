@@ -21,7 +21,7 @@ from typing import Iterator
 import numpy as np
 import torch
 
-from src.post_training.chat_template import EOT_ID, encode_chat
+from src.post_training.chat_template import encode_chat, get_eot_id
 
 
 def _encode_side(prompt: str, response: str, max_len: int) -> tuple[list[int], list[int]]:
@@ -42,8 +42,9 @@ def _collate(rows: list[dict], max_len: int, device: str) -> dict:
     ch_ids, ch_mask, ch_len, rj_ids, rj_mask, rj_len = [], [], [], [], [], []
     for (cids, cmask), (jids, jmask) in enc:
         ch_len.append(len(cids)); rj_len.append(len(jids))
-        ch_ids.append(pad(cids, EOT_ID)); ch_mask.append(pad(cmask, 0))
-        rj_ids.append(pad(jids, EOT_ID)); rj_mask.append(pad(jmask, 0))
+        pad_id = get_eot_id()
+        ch_ids.append(pad(cids, pad_id)); ch_mask.append(pad(cmask, 0))
+        rj_ids.append(pad(jids, pad_id)); rj_mask.append(pad(jmask, 0))
 
     t = lambda a, dt: torch.tensor(a, dtype=dt, device=device)
     return {

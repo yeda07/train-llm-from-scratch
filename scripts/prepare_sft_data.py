@@ -23,7 +23,9 @@ import re
 import h5py
 import numpy as np
 
-from src.post_training.chat_template import encode_chat, ANSWER_OPEN, ANSWER_CLOSE, THINK_OPEN, THINK_CLOSE
+from src.post_training.chat_template import (
+    ANSWER_CLOSE, ANSWER_OPEN, THINK_CLOSE, THINK_OPEN, configure_tokenizer, encode_chat,
+)
 from src.post_training.sft import pack_examples
 
 os.environ.setdefault("HF_HOME", "/ephemeral/hf_cache")
@@ -111,7 +113,10 @@ def main():
     p.add_argument("--dev_frac", type=float, default=0.02)
     p.add_argument("--limit_per_set", type=int, default=None, help="cap examples per dataset (debug)")
     p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--tokenizer", default=None, help="custom SentencePiece .model")
     args = p.parse_args()
+
+    configure_tokenizer(args.tokenizer)
 
     examples = collect_examples(args.context_length, args.limit_per_set)
     rng = np.random.default_rng(args.seed)

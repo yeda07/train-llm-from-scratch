@@ -32,6 +32,13 @@ class BaseModelConfig:
     n_embed: int = 1024
     n_head: int = 16
     n_blocks: int = 24
+    architecture: str = "legacy"       # "legacy" | "modern"
+    n_kv_head: int | None = None        # grouped-query attention; None = n_head
+    intermediate_size: int | None = None
+    rope_theta: float = 10_000.0
+    dropout: float = 0.0
+    tie_embeddings: bool = False
+    tokenizer_path: str | None = None   # SentencePiece model; None keeps r50k compatibility
 
     # --- runtime ---
     device: str = "cuda"
@@ -61,12 +68,14 @@ class PretrainConfig(BaseModelConfig):
     grad_clip: float = 1.0
     out_ckpt: str = f"{CKPT_DIR}/base_pretrained.pt"
     save_every: int = 2_000
+    max_runtime_hours: float | None = None  # graceful time-box; None runs to train_steps
 
 
 @dataclass
 class SFTConfig(BaseModelConfig):
     pretrained_ckpt: str = f"{CKPT_DIR}/base_pretrained.pt"
     data_path: str = f"{DATA_DIR}/sft_packed.h5"
+    dev_path: str = f"{DATA_DIR}/sft_dev_packed.h5"
     out_ckpt: str = f"{CKPT_DIR}/sft.pt"
     batch_size: int = 16
     grad_accum: int = 2

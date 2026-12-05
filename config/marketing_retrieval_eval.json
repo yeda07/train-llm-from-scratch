@@ -1,0 +1,14 @@
+[
+  {"question": "¿Qué es el marketing experiencial?", "expected_title": "Mercadotecnia experiencial"},
+  {"question": "¿Qué significa marketing de contenidos?", "expected_title": "Marketing de contenidos"},
+  {"question": "¿Qué es la segmentación de mercado?", "expected_title": "Segmentación de mercado"},
+  {"question": "¿Qué es una campaña publicitaria digital?", "expected_title": "Campaña Publicitaria Digital"},
+  {"question": "¿Qué es una marca y cómo se valora?", "expected_title": "Valor de marca"},
+  {"question": "¿Qué es el email marketing?", "expected_title": "Email marketing"},
+  {"question": "¿Qué es la efectividad de marketing?", "expected_title": "Efectividad de marketing"},
+  {"question": "¿Qué significa mercadeo digital?", "expected_title": "Mercadeo digital"},
+  {"question": "¿Cómo reparar el motor de una motocicleta?", "reject": true},
+  {"question": "¿Cuál es la capital de Francia?", "reject": true},
+  {"question": "Dame una receta para preparar arroz.", "reject": true},
+  {"question": "¿Cómo instalar una tubería de agua?", "reject": true}
+]

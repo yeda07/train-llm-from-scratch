@@ -15,6 +15,9 @@ I implemented a transformer model from scratch using PyTorch, based on the paper
 
 This started as a pretraining tutorial. It now goes all the way from raw text to an aligned, reasoning style model, with every algorithm hand written in plain PyTorch (no `trl`, no `peft`, no `transformers`). The whole journey is one idea repeated: turn text into numbers, predict the next token, then keep changing the data and the loss until the model does what we want.
 
+For the modern 13M profile (RoPE, RMSNorm, GQA/SDPA, SwiGLU and a custom 16K
+SentencePiece tokenizer), follow [docs/MODEL_13M.md](docs/MODEL_13M.md).
+
 ![From raw text to an aligned reasoning model](images/00_pipeline.png)
 
 Here is the path we will walk, end to end:
@@ -715,6 +718,25 @@ streamlit run ui/app.py
 ```
 
 It has one page per stage (Data, Pretrain, SFT, Reward, DPO, PPO, GRPO, Evaluate, Chat), each one a form over the same JSON configs you would edit by hand.
+
+### Local 13M marketing assistant
+
+The specialized local chat combines the 13M checkpoint with evidence retrieval. Its
+default reliable mode answers directly from the local marketing library and cites the
+source. Generative mode loads the model only when selected, checks lexical support, and
+falls back to an extractive answer when the generation is unsupported or repetitive.
+
+```bash
+python scripts/build_marketing_knowledge.py
+python scripts/eval_marketing_retrieval.py
+python scripts/prepare_marketing_sft.py
+python scripts/train_sft.py --config configs/13m/sft_marketing_cpu.json
+python scripts/export_inference_checkpoint.py
+scripts\start_chat_13m.bat
+```
+
+The inference export omits optimizer state, reducing the local SFT checkpoint from about
+149 MiB to 50 MiB without changing its 12,989,760 learned parameters.
 
 ## The Documentation Site
 

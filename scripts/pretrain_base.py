@@ -1,9 +1,8 @@
 """
-Pretrain the mid-size (~400M) base model from scratch on the Pile HDF5 corpus.
+Pretrain a decoder-only language model from scratch on an HDF5 token corpus.
 
 This is the shared starting checkpoint for every post-training stage. It upgrades the
-original ``train_transformer.py`` recipe with the things needed to actually train a
-mid-size model on 2x H100: DistributedDataParallel, bf16 autocast, gradient accumulation,
+original ``train_transformer.py`` recipe with DistributedDataParallel, mixed precision, gradient accumulation,
 a cosine LR schedule with warmup, weight-decay param groups, and periodic checkpointing.
 The original ``train_transformer.py`` is left untouched.
 
@@ -19,7 +18,9 @@ from __future__ import annotations
 
 import os
 import time
+import hashlib
 
+import h5py
 import numpy as np
 import torch
 
@@ -32,6 +33,28 @@ from src.post_training.optim import configure_optimizer, cosine_lr
 from src.post_training.utils import (
     amp_autocast, build_model_from_config, save_stage_ckpt, set_seed, unwrap,
 )
+
+
+def validate_tokenized_data(cfg) -> None:
+    """Reject a modern run if its corpus was built with another tokenizer."""
+    if cfg.architecture != "modern" or not cfg.tokenizer_path:
+        return
+    if not os.path.isfile(cfg.tokenizer_path):
+        raise FileNotFoundError(
+            f"Tokenizer model not found: {cfg.tokenizer_path}. Run scripts/train_tokenizer.py first."
+        )
+    with open(cfg.tokenizer_path, "rb") as tokenizer_file:
+        expected_hash = hashlib.sha256(tokenizer_file.read()).hexdigest()
+    for path in (cfg.train_path, cfg.dev_path):
+        if not os.path.isfile(path):
+            continue
+        with h5py.File(path, "r") as source:
+            data_vocab = source.attrs.get("vocab_size")
+            data_hash = source.attrs.get("tokenizer_sha256")
+        if data_vocab is not None and int(data_vocab) != cfg.vocab_size:
+            raise ValueError(f"{path} uses vocab_size={data_vocab}, config expects {cfg.vocab_size}")
+        if data_hash is not None and str(data_hash) != expected_hash:
+            raise ValueError(f"{path} was encoded with a different tokenizer")
 
 
 @torch.no_grad()
@@ -56,14 +79,28 @@ def estimate_loss(model, cfg, ctx, iters: int) -> dict[str, float]:
 def main():
     cfg, extras = parse_config_with_json(
         PretrainConfig, "configs/pretrain.json",
-        extra={"--resume": dict(type=str, default=None, help="checkpoint to resume from")})
+        extra={
+            "--resume": dict(type=str, default=None, help="resume model, optimizer and step"),
+            "--init-from": dict(type=str, default=None, help="load model weights but start a new run"),
+        })
     resume = extras.resume
+    init_from = extras.init_from
+    if resume and init_from:
+        raise ValueError("Use only one of --resume or --init-from")
+    validate_tokenized_data(cfg)
     ctx = ddp_setup(cfg.device)
     # Different data shuffle per rank (the loader shuffles via numpy global RNG).
     set_seed(cfg.seed + ctx.rank)
 
     model = build_model_from_config(cfg).to(ctx.device)
     start_step = 0
+    if init_from:
+        ck = torch.load(init_from, map_location="cpu", weights_only=False)
+        state = ck.get("model_state_dict", ck)
+        state = {key.removeprefix("module."): value for key, value in state.items()}
+        model.load_state_dict(state)
+        if ctx.is_main:
+            print(f"Initialized model weights from {init_from}")
     if resume and os.path.exists(resume):
         ck = torch.load(resume, map_location="cpu", weights_only=False)
         unwrap(model).load_state_dict(ck["model_state_dict"])
@@ -90,11 +127,18 @@ def main():
         logger = MetricsLogger("pretrain", cfg.log_dir, use_wandb=cfg.use_wandb,
                                wandb_project=cfg.wandb_project, config=vars(cfg).copy() if hasattr(cfg, "__dict__") else None)
 
-    batch_iter = get_batch_iterator(cfg.train_path, cfg.batch_size, cfg.context_length, device=ctx.device)
+    batch_iter = get_batch_iterator(
+        cfg.train_path,
+        cfg.batch_size,
+        cfg.context_length,
+        device=ctx.device,
+        start_batch=start_step * cfg.grad_accum,
+    )
     tokens_per_step = cfg.batch_size * cfg.context_length * cfg.grad_accum * ctx.world_size
 
     model.train()
     t0 = time.perf_counter()
+    run_started = t0
     for step in range(start_step, cfg.train_steps):
         lr = cosine_lr(step, warmup_steps=cfg.warmup_steps, max_steps=cfg.train_steps,
                        lr=cfg.lr, min_lr=cfg.min_lr)
@@ -125,18 +169,36 @@ def main():
             if logger:
                 logger.log(step, {"train_loss": accum_loss, "lr": lr, "tok_per_s": tok_s})
 
-        if step > start_step and step % cfg.eval_steps == 0:
+        completed_step = step + 1
+
+        if completed_step % cfg.eval_steps == 0:
             ev = estimate_loss(model, cfg, ctx, cfg.eval_iters)
             ev = {k: reduce_scalar(v, ctx) for k, v in ev.items()}
             if ctx.is_main:
-                print(f"  [eval] step {step} | " + " | ".join(f"{k} {v:.4f}" for k, v in ev.items()))
+                print(f"  [eval] step {completed_step} | " + " | ".join(f"{k} {v:.4f}" for k, v in ev.items()))
                 if logger:
-                    logger.log(step, {f"eval_{k}": v for k, v in ev.items()})
+                    logger.log(completed_step, {f"eval_{k}": v for k, v in ev.items()})
 
-        if ctx.is_main and step > start_step and step % cfg.save_every == 0:
+        if ctx.is_main and completed_step % cfg.save_every == 0:
             save_stage_ckpt(cfg.out_ckpt, model, optimizer, stage="pretrain",
-                            cfg=cfg, step=step, metrics={"train_loss": accum_loss})
-            print(f"  saved checkpoint -> {cfg.out_ckpt} (step {step})")
+                            cfg=cfg, step=completed_step, metrics={"train_loss": accum_loss})
+            print(f"  saved checkpoint -> {cfg.out_ckpt} (step {completed_step})")
+
+        time_limit_reached = bool(
+            cfg.max_runtime_hours
+            and time.perf_counter() - run_started >= cfg.max_runtime_hours * 3600
+        )
+        if reduce_scalar(float(time_limit_reached), ctx, average=False) > 0:
+            if ctx.is_main:
+                save_stage_ckpt(cfg.out_ckpt, model, optimizer, stage="pretrain",
+                                cfg=cfg, step=completed_step, metrics={"train_loss": accum_loss})
+                print(f"Time limit reached after {cfg.max_runtime_hours:g} hours.")
+                print(f"Saved checkpoint at step {completed_step} -> {cfg.out_ckpt}")
+                print(f"Resume with: python scripts/pretrain_base.py --config <config> --resume {cfg.out_ckpt}")
+                if logger:
+                    logger.close()
+            cleanup(ctx)
+            return
 
     if ctx.is_main:
         save_stage_ckpt(cfg.out_ckpt, model, optimizer, stage="pretrain", cfg=cfg,

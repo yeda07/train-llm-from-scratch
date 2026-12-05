@@ -3,7 +3,13 @@ import numpy as np
 import h5py
 from typing import Iterator, Tuple
 
-def get_batch_iterator(data_path: str, batch_size: int, context_length: int, device: str = "cpu") -> Iterator[Tuple[torch.Tensor, torch.Tensor]]:
+def get_batch_iterator(
+    data_path: str,
+    batch_size: int,
+    context_length: int,
+    device: str = "cpu",
+    start_batch: int = 0,
+) -> Iterator[Tuple[torch.Tensor, torch.Tensor]]:
     """
     Creates an iterator for generating batches of data from an HDF5 file.
 
@@ -27,6 +33,10 @@ def get_batch_iterator(data_path: str, batch_size: int, context_length: int, dev
 
         # Calculate the number of examples (sequences) that can be made from the data
         n_examples = (dataset_size - 1) // context_length
+        if n_examples < batch_size:
+            raise ValueError(
+                f"Dataset provides {n_examples} sequences, fewer than batch_size={batch_size}"
+            )
 
         # Create an array of indices for examples and shuffle them for randomness
         example_idxs = np.arange(n_examples)
@@ -35,6 +45,20 @@ def get_batch_iterator(data_path: str, batch_size: int, context_length: int, dev
         # Initialize epoch counter and example counter
         epochs = 0
         counter = 0
+
+        # Recreate the exact shuffle sequence and advance without reading samples.
+        # This lets a resumed training run continue at the next unseen batch.
+        batches_to_skip = start_batch
+        while batches_to_skip > 0:
+            batches_in_epoch = (n_examples - counter) // batch_size
+            if batches_to_skip < batches_in_epoch:
+                counter += batches_to_skip * batch_size
+                batches_to_skip = 0
+            else:
+                batches_to_skip -= batches_in_epoch
+                np.random.shuffle(example_idxs)
+                counter = 0
+                epochs += 1
 
         while True:
             # Check if the current batch exceeds the number of available examples
@@ -49,11 +73,15 @@ def get_batch_iterator(data_path: str, batch_size: int, context_length: int, dev
             random_indices = example_idxs[counter:counter+batch_size] * context_length
 
             # Retrieve sequences from the dataset based on the random indices
-            random_samples = torch.tensor(np.array([dataset[idx:idx+context_length+1] for idx in random_indices]))
+            random_samples = torch.as_tensor(
+                np.asarray([dataset[idx:idx+context_length+1] for idx in random_indices]),
+                dtype=torch.long,
+                device=device,
+            )
 
             # Separate the input sequences (xb) and target sequences (yb)
-            xb = random_samples[:, :context_length].to(device)  # Input sequence (first half of the random sample)
-            yb = random_samples[:, 1:context_length+1].to(device)  # Target sequence (second half of the random sample)
+            xb = random_samples[:, :context_length]  # Input sequence (first half of the random sample)
+            yb = random_samples[:, 1:context_length+1]  # Target sequence (second half of the random sample)
 
             # Increment the counter to move to the next batch
             counter += batch_size

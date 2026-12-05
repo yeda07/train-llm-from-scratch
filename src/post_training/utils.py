@@ -49,18 +49,34 @@ def _cfg_get(cfg: Any, key: str) -> Any:
     return getattr(cfg, key)
 
 
+def _cfg_get_default(cfg: Any, key: str, default: Any) -> Any:
+    if isinstance(cfg, dict):
+        return cfg.get(key, default)
+    return getattr(cfg, key, default)
+
+
 def build_model_from_config(cfg: Any) -> Transformer:
     """
     Construct a fresh :class:`Transformer` from a config carrying the standard keys
     ``n_head, n_embed, context_length, vocab_size, n_blocks``. Works with the new
     post-training dataclasses and with the legacy ``default_config`` dict.
     """
+    tokenizer_path = _cfg_get_default(cfg, "tokenizer_path", None)
+    if tokenizer_path:
+        from src.post_training.chat_template import configure_tokenizer
+        configure_tokenizer(tokenizer_path)
     return Transformer(
         n_head=_cfg_get(cfg, "n_head"),
         n_embed=_cfg_get(cfg, "n_embed"),
         context_length=_cfg_get(cfg, "context_length"),
         vocab_size=_cfg_get(cfg, "vocab_size"),
         N_BLOCKS=_cfg_get(cfg, "n_blocks"),
+        architecture=_cfg_get_default(cfg, "architecture", "legacy"),
+        n_kv_head=_cfg_get_default(cfg, "n_kv_head", None),
+        intermediate_size=_cfg_get_default(cfg, "intermediate_size", None),
+        rope_theta=_cfg_get_default(cfg, "rope_theta", 10_000.0),
+        dropout=_cfg_get_default(cfg, "dropout", 0.0),
+        tie_embeddings=_cfg_get_default(cfg, "tie_embeddings", False),
     )
 
 
@@ -175,4 +191,11 @@ def save_stage_ckpt(
     }
     if extra:
         payload.update(extra)
-    torch.save(payload, path)
+    temporary = f"{path}.tmp"
+    try:
+        torch.save(payload, temporary)
+        os.replace(temporary, path)
+    except BaseException:
+        if os.path.exists(temporary):
+            os.remove(temporary)
+        raise

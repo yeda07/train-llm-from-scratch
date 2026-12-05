@@ -15,7 +15,7 @@ from config.loader import load_config
 
 def _add_typed(p: argparse.ArgumentParser, name: str, type_str) -> None:
     t = str(type_str)
-    if "int" in t and "|" not in t:
+    if "int" in t:
         p.add_argument(f"--{name}", type=int)
     elif "float" in t:
         p.add_argument(f"--{name}", type=float)

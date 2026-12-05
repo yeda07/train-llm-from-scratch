@@ -20,7 +20,7 @@ import torch.nn.functional as F
 from config.post_training_config import PPOConfig
 from data_loader.prompt_dataset import get_prompt_iterator
 from src.post_training.cli import parse_config_with_json
-from src.post_training.chat_template import EOT_ID, decode, encode_prompt
+from src.post_training.chat_template import decode, encode_prompt
 from src.post_training.distributed import ddp_setup, ddp_wrap, cleanup, reduce_scalar
 from src.post_training.evaluation import gsm8k_accuracy, load_gsm8k_eval
 from src.post_training.logging_utils import MetricsLogger

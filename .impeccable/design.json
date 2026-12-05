@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-10-19T18:08:00-05:00",
+  "title": "Design System: LLM 13M",
+  "extensions": {
+    "colorMeta": {
+      "paper-cool": {"role": "neutral", "displayName": "Papel frío", "canonical": "#f7f8f4", "tonalRamp": ["#1c211d", "#394039", "#596159", "#7d867d", "#a7aea7", "#d2d6d2", "#e8eae7", "#f7f8f4"]},
+      "action-green": {"role": "primary", "displayName": "Verde de acción", "canonical": "#0d664d", "tonalRamp": ["#06271e", "#08402f", "#0b5943", "#16745b", "#3d9278", "#75b39d", "#b0d5c7", "#e5f3ed"]},
+      "warning-coral": {"role": "tertiary", "displayName": "Coral de límite", "canonical": "#bd543f", "tonalRamp": ["#361410", "#5a2119", "#7f3025", "#a34232", "#c8624e", "#dd8f7f", "#edbeb4", "#faece8"]}
+    },
+    "typographyMeta": {
+      "display": {"displayName": "Editorial", "purpose": "Identidad y encabezados de primer nivel."},
+      "body": {"displayName": "Operativa", "purpose": "Conversación, controles y explicaciones."}
+    },
+    "shadows": [
+      {"name": "composer-ambient", "value": "0 8px 24px rgba(20, 35, 30, 0.09)", "purpose": "Separar el compositor de la conversación."}
+    ],
+    "motion": [],
+    "breakpoints": [{"name": "mobile", "value": "700px"}]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Acción única de alta prioridad.",
+      "html": "<button class=\"ds-btn-primary\">Nueva conversación</button>",
+      "css": ".ds-btn-primary{background:#0d664d;color:#fff;border:1px solid #0d664d;border-radius:6px;padding:.7rem .9rem;font:600 14px Manrope,sans-serif}.ds-btn-primary:hover{background:#084c3a}.ds-btn-primary:focus-visible{outline:3px solid rgba(13,102,77,.28);outline-offset:2px}"
+    },
+    {
+      "name": "Prompt Field",
+      "kind": "input",
+      "refersTo": "input-chat",
+      "description": "Compositor principal de la conversación.",
+      "html": "<input class=\"ds-input-chat\" placeholder=\"Escribe un inicio para que el modelo lo continúe\">",
+      "css": ".ds-input-chat{background:#fff;color:#14231e;border:1px solid #ced9d2;border-radius:8px;padding:.85rem;width:100%;font:400 14px Manrope,sans-serif;box-shadow:0 8px 24px rgba(20,35,30,.09)}.ds-input-chat:focus-visible{outline:3px solid rgba(13,102,77,.28);outline-offset:2px}"
+    },
+    {
+      "name": "Checkpoint Stamp",
+      "kind": "custom",
+      "description": "Firma visual para etapa y paso del modelo.",
+      "html": "<div class=\"ds-checkpoint\">BASE 13M<br>PASO 6,750</div>",
+      "css": ".ds-checkpoint{display:inline-block;border:1px solid #0d664d;color:#084c3a;border-radius:6px;padding:.42rem .62rem;text-align:right;font:700 11px/1.25 Manrope,sans-serif;font-variant-numeric:tabular-nums}"
+    }
+  ],
+  "narrative": {
+    "northStar": "La biblioteca técnica contemporánea",
+    "overview": "La interfaz combina la calma y legibilidad de una sala de consulta con la precisión de una ficha catalográfica. El chat es el trabajo principal; los datos técnicos se mantienen visibles pero subordinados.",
+    "keyCharacteristics": ["Fondo claro de temperatura fría y contraste alto.", "Serif editorial únicamente para identidad y encabezados.", "Datos reales del checkpoint con cifras tabulares.", "Verde para acciones y coral para advertencias."],
+    "rules": [{"name": "Truth-in-Color", "body": "El coral nunca decora: siempre comunica una limitación o riesgo.", "section": "colors"}],
+    "dos": ["Mantener el chat como superficie dominante.", "Presentar métricas reales y limitaciones junto al modelo."],
+    "donts": ["Afirmar especialización antes de SFT.", "Convertir métricas y controles en una cuadrícula de tarjetas."]
+  }
+}

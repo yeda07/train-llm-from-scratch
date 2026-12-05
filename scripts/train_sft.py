@@ -27,9 +27,6 @@ from src.post_training.optim import configure_optimizer, cosine_lr
 from src.post_training.sft import sft_loss
 from src.post_training.utils import amp_autocast, load_backbone_from_ckpt, save_stage_ckpt, set_seed, unwrap
 
-DEV_PATH = "/ephemeral/data/sft_dev_packed.h5"
-
-
 @torch.no_grad()
 def eval_dev(model, cfg, ctx, dev_path: str, max_batches: int = 50) -> float:
     model.eval()
@@ -70,7 +67,8 @@ def main():
     import h5py
     with h5py.File(cfg.data_path, "r") as f:
         n_rows = f["tokens"].shape[0]
-    steps_per_epoch = max(1, n_rows // (cfg.batch_size * ctx.world_size))
+    effective_rows = cfg.batch_size * cfg.grad_accum * ctx.world_size
+    steps_per_epoch = max(1, n_rows // effective_rows)
     total_steps = cfg.max_steps if cfg.max_steps > 0 else steps_per_epoch * cfg.epochs
     if ctx.is_main:
         print(f"{n_rows} packed rows | ~{steps_per_epoch} steps/epoch | total_steps={total_steps}")
@@ -82,25 +80,33 @@ def main():
         for g in optimizer.param_groups:
             g["lr"] = lr
 
-        tokens, mask, epoch = next(train_it)
+        optimizer.zero_grad(set_to_none=True)
+        accumulated_loss = 0.0
+        epoch = 0
+        for micro_step in range(cfg.grad_accum):
+            tokens, mask, epoch = next(train_it)
+            sync = micro_step == cfg.grad_accum - 1 or not ctx.enabled
+            sync_context = contextlib.nullcontext() if sync else model.no_sync()
+            with sync_context, amp_autocast(cfg.amp_dtype, ctx.device):
+                logits, _ = model(tokens)
+                micro_loss = sft_loss(logits, tokens, mask)
+                loss = micro_loss / cfg.grad_accum
+            loss.backward()
+            accumulated_loss += micro_loss.item()
         if epoch >= cfg.epochs and cfg.max_steps <= 0:
             break
-        optimizer.zero_grad(set_to_none=True)
-        with amp_autocast(cfg.amp_dtype, ctx.device):
-            logits, _ = model(tokens)
-            loss = sft_loss(logits, tokens, mask)
-        loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), cfg.grad_clip)
         optimizer.step()
+        mean_loss = accumulated_loss / cfg.grad_accum
 
         if ctx.is_main and step % 20 == 0:
             dt = time.perf_counter() - t0; t0 = time.perf_counter()
-            print(f"step {step}/{total_steps} | loss {loss.item():.4f} | ppl {math.exp(min(20, loss.item())):.2f} | lr {lr:.2e} | {dt:.1f}s/20")
+            print(f"step {step}/{total_steps} | loss {mean_loss:.4f} | ppl {math.exp(min(20, mean_loss)):.2f} | lr {lr:.2e} | {dt:.1f}s/20")
             if logger:
-                logger.log(step, {"train_loss": loss.item(), "lr": lr})
+                logger.log(step, {"train_loss": mean_loss, "lr": lr})
 
         if step > 0 and step % cfg.eval_steps == 0:
-            dev = reduce_scalar(eval_dev(model, cfg, ctx, DEV_PATH), ctx)
+            dev = reduce_scalar(eval_dev(model, cfg, ctx, cfg.dev_path), ctx)
             if ctx.is_main:
                 print(f"  [eval] step {step} | dev_loss {dev:.4f} | dev_ppl {math.exp(min(20, dev)):.2f}")
                 if logger:
@@ -108,13 +114,13 @@ def main():
 
         if ctx.is_main and step > 0 and step % cfg.save_every == 0:
             save_stage_ckpt(cfg.out_ckpt, model, optimizer, stage="sft", cfg=cfg, step=step,
-                            metrics={"train_loss": loss.item()})
+                            metrics={"train_loss": mean_loss})
 
     if ctx.is_main:
         # Use the unwrapped model for the final eval: the other ranks have already reached
         # cleanup(), so calling the DDP-wrapped model here would launch a collective with no
         # peer and hang (NCCL timeout). The periodic eval above runs on all ranks, so it is fine.
-        dev = eval_dev(unwrap(model), cfg, ctx, DEV_PATH)
+        dev = eval_dev(unwrap(model), cfg, ctx, cfg.dev_path)
         save_stage_ckpt(cfg.out_ckpt, model, optimizer, stage="sft", cfg=cfg, step=total_steps,
                         metrics={"dev_loss": dev})
         print(f"Done SFT. dev_loss {dev:.4f} -> {cfg.out_ckpt}")

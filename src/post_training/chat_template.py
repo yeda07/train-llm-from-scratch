@@ -31,12 +31,16 @@ Two outputs matter for training:
 from __future__ import annotations
 
 from functools import lru_cache
+import os
 from typing import Iterable
 
 import tiktoken
+from src.tokenization import SentencePieceTokenizer
 
 # tiktoken r50k_base end-of-text id; the only true special token and our stop token.
 EOT_ID = 50256
+_custom_tokenizer: SentencePieceTokenizer | None = None
+_custom_tokenizer_path: str | None = None
 
 # Plain-text role markers (ordinary tokens, NOT registered specials).
 USER_HEADER = "<|user|>\n"
@@ -49,10 +53,31 @@ THINK_OPEN, THINK_CLOSE = "<think>", "</think>"
 ANSWER_OPEN, ANSWER_CLOSE = "<answer>", "</answer>"
 
 
+def configure_tokenizer(model_path: str | None) -> None:
+    """Select a custom SentencePiece model, or reset to legacy r50k when None."""
+    global _custom_tokenizer, _custom_tokenizer_path
+    _custom_tokenizer = None
+    _custom_tokenizer_path = model_path
+
+
 @lru_cache(maxsize=1)
-def get_tokenizer() -> "tiktoken.Encoding":
-    """Return the shared r50k_base encoder (cached so we build it once)."""
+def _legacy_tokenizer() -> "tiktoken.Encoding":
     return tiktoken.get_encoding("r50k_base")
+
+
+def get_tokenizer():
+    """Return the configured SentencePiece tokenizer or the legacy r50k encoder."""
+    global _custom_tokenizer, _custom_tokenizer_path
+    if _custom_tokenizer is None:
+        model_path = _custom_tokenizer_path or os.environ.get("LLM_TOKENIZER_PATH")
+        if model_path:
+            _custom_tokenizer = SentencePieceTokenizer(model_path)
+    return _custom_tokenizer or _legacy_tokenizer()
+
+
+def get_eot_id() -> int:
+    tokenizer = get_tokenizer()
+    return tokenizer.eos_id if isinstance(tokenizer, SentencePieceTokenizer) else EOT_ID
 
 
 def _encode_ordinary(text: str) -> list[int]:
@@ -125,7 +150,7 @@ def encode_chat(
 
         # Turn terminator. Trained on (mask=1) only when it closes an assistant turn,
         # so the model learns to stop.
-        ids.append(EOT_ID)
+        ids.append(get_eot_id())
         mask.append(1 if is_completion else 0)
 
     if add_generation_prompt:
@@ -150,5 +175,9 @@ def decode(ids: Iterable[int]) -> str:
     is padded to 50304 but r50k_base can only decode ordinary tokens 0..50255. An
     under-trained model can emit those padding ids, which would otherwise crash decoding.
     """
-    clean = [t for t in ids if 0 <= t < EOT_ID]
-    return get_tokenizer().decode(clean)
+    tokenizer = get_tokenizer()
+    if isinstance(tokenizer, SentencePieceTokenizer):
+        clean = [t for t in ids if t not in (tokenizer.eos_id, tokenizer.pad_id)]
+    else:
+        clean = [t for t in ids if 0 <= t < EOT_ID]
+    return tokenizer.decode(clean)

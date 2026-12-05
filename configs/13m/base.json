@@ -1,0 +1,22 @@
+{
+  "vocab_size": 16000,
+  "context_length": 1024,
+  "n_embed": 320,
+  "n_head": 5,
+  "n_kv_head": 1,
+  "n_blocks": 8,
+  "intermediate_size": 768,
+  "architecture": "modern",
+  "rope_theta": 10000.0,
+  "dropout": 0.0,
+  "tie_embeddings": true,
+  "tokenizer_path": "artifacts/tokenizer/tokenizer.model",
+  "device": "cuda",
+  "amp_dtype": "bf16",
+  "seed": 1337,
+  "compile": false,
+  "ckpt_dir": "artifacts/checkpoints/13m",
+  "log_dir": "artifacts/logs/13m",
+  "use_wandb": false,
+  "wandb_project": "llm-13m"
+}

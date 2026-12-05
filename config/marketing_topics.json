@@ -1,0 +1,48 @@
+{
+  "language": "es",
+  "domain": "marketing_digital",
+  "seed_categories": [
+    "Categoría:Mercadotecnia",
+    "Categoría:Mercadotecnia digital",
+    "Categoría:Publicidad en Internet",
+    "Categoría:Posicionamiento en buscadores",
+    "Categoría:Comercio electrónico",
+    "Categoría:Redes sociales",
+    "Categoría:Medios sociales",
+    "Categoría:Publicidad",
+    "Categoría:Investigación de mercados",
+    "Categoría:Gestión de marca",
+    "Categoría:Comportamiento del consumidor",
+    "Categoría:Analítica web"
+  ],
+  "skills": [
+    "estrategia de marketing",
+    "segmentación y buyer personas",
+    "SEO técnico y de contenidos",
+    "SEM y publicidad de pago",
+    "analítica digital y atribución",
+    "marketing de contenidos y copywriting",
+    "email marketing y automatización",
+    "redes sociales y comunidades",
+    "comercio electrónico y conversión",
+    "marca, posicionamiento y experiencia del cliente",
+    "investigación de mercados",
+    "métricas, experimentación y optimización"
+  ],
+  "strong_keywords": [
+    "marketing", "mercadotecnia", "publicidad digital", "publicidad en internet",
+    "campaña publicitaria", "posicionamiento en buscadores", "posicionamiento web",
+    "optimización para motores de búsqueda", "marketing en buscadores",
+    "publicidad en buscadores",
+    "comercio electrónico", "tienda en línea", "embudo de ventas",
+    "redes sociales", "medios sociales", "email marketing", "marketing por correo",
+    "analítica web", "marketing de contenidos", "contenido digital",
+    "copywriting", "branding", "mercado objetivo", "investigación de mercados",
+    "tasa de conversión", "tasa de clics", "retorno de inversión",
+    "experiencia del cliente", "automatización de marketing", "buyer persona"
+  ],
+  "weak_keywords": [
+    "segmentación", "audiencia", "consumidor", "fidelización", "marca",
+    "palabra clave", "conversión", "campaña", "anuncio"
+  ]
+}

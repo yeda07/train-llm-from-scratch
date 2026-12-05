@@ -26,7 +26,7 @@ from dataclasses import dataclass
 import torch
 import torch.nn.functional as F
 
-from src.post_training.chat_template import EOT_ID
+from src.post_training.chat_template import get_eot_id
 
 
 @dataclass
@@ -99,8 +99,8 @@ def generate_with_logprobs(
     temperature: float = 1.0,
     top_k: int | None = None,
     top_p: float | None = None,
-    stop_tokens: tuple[int, ...] = (EOT_ID,),
-    pad_id: int = EOT_ID,
+    stop_tokens: tuple[int, ...] | None = None,
+    pad_id: int | None = None,
     context_length: int | None = None,
 ) -> RolloutBatch:
     """
@@ -114,6 +114,10 @@ def generate_with_logprobs(
     short sequences here on an H100.
     """
     model.eval()
+    if stop_tokens is None:
+        stop_tokens = (get_eot_id(),)
+    if pad_id is None:
+        pad_id = get_eot_id()
     device = prompt_ids.device
     B, P = prompt_ids.shape
 
@@ -186,7 +190,7 @@ def rollout_prompts(
     temperature: float = 1.0,
     top_k: int | None = None,
     top_p: float | None = None,
-    pad_id: int = EOT_ID,
+    pad_id: int | None = None,
     micro_batch: int = 64,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """
@@ -199,6 +203,8 @@ def rollout_prompts(
         response_mask: (N, Tmax) bool, True on real generated tokens.
         prompt_lens:   (N,) prompt length of each row.
     """
+    if pad_id is None:
+        pad_id = get_eot_id()
     cap = _cap_of(model)
     order = sorted(range(len(prompts)), key=lambda i: len(prompts[i]))
     pieces = []  # (orig_idxs, sequences, response_mask, prompt_len)
@@ -213,7 +219,8 @@ def rollout_prompts(
         budget = max(1, min(max_new_tokens, cap - L))
         batch = torch.tensor([prompts[k] for k in idxs], dtype=torch.long, device=device)
         rb = generate_with_logprobs(model, batch, budget, temperature=temperature,
-                                    top_k=top_k, top_p=top_p, stop_tokens=(EOT_ID,), pad_id=pad_id)
+                                    top_k=top_k, top_p=top_p,
+                                    stop_tokens=(get_eot_id(),), pad_id=pad_id)
         pieces.append((idxs, rb.sequences, rb.response_mask, L))
 
     N = len(prompts)

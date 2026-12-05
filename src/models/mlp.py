@@ -1,5 +1,6 @@
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from torch import Tensor
 
 class MLP(nn.Module):
@@ -41,30 +42,31 @@ class MLP(nn.Module):
         return x
 
     def forward_embedding(self, x: Tensor) -> Tensor:
-        """
-        Applies the hidden linear layer followed by ReLU activation.
-
-        Args:
-            x (torch.Tensor): Input tensor.
-
-        Returns:
-            torch.Tensor: Output after the hidden layer and ReLU.
-        """
-        x = self.relu(self.hidden(x))
-        return x
+        """Apply the legacy expansion and ReLU activation."""
+        return self.relu(self.hidden(x))
 
     def project_embedding(self, x: Tensor) -> Tensor:
-        """
-        Applies the projection linear layer.
+        """Project the expanded legacy representation back to model width."""
+        return self.proj(x)
 
-        Args:
-            x (torch.Tensor): Input tensor.
 
-        Returns:
-            torch.Tensor: Output after the projection layer.
-        """
-        x = self.proj(x)
-        return x
+class SwiGLU(nn.Module):
+    """Bias-free gated feed-forward layer used by modern decoder-only LLMs."""
+
+    def __init__(self, n_embed: int, intermediate_size: int) -> None:
+        super().__init__()
+        self.gate_up = nn.Linear(n_embed, 2 * intermediate_size, bias=False)
+        self.down = nn.Linear(intermediate_size, n_embed, bias=False)
+
+    def forward_embedding(self, x: Tensor) -> Tensor:
+        gate, up = self.gate_up(x).chunk(2, dim=-1)
+        return F.silu(gate) * up
+
+    def project_embedding(self, x: Tensor) -> Tensor:
+        return self.down(x)
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.project_embedding(self.forward_embedding(x))
 
 if __name__ == '__main__':
     # Example Usage (optional, for testing the module independently)

@@ -4,7 +4,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import torch.utils.checkpoint as checkpoint
-from src.models.transformer_block import Block
+from src.models.transformer_block import Block, ModernBlock, RMSNorm
 
 class Transformer(nn.Module):
     """
@@ -20,7 +20,21 @@ class Transformer(nn.Module):
         vocab_size (int): The size of the vocabulary.
         N_BLOCKS (int): The number of transformer blocks in the model.
     """
-    def __init__(self, n_head: int, n_embed: int, context_length: int, vocab_size: int, N_BLOCKS: int) -> None:
+    def __init__(
+        self,
+        n_head: int,
+        n_embed: int,
+        context_length: int,
+        vocab_size: int,
+        N_BLOCKS: int,
+        *,
+        architecture: str = "legacy",
+        n_kv_head: int | None = None,
+        intermediate_size: int | None = None,
+        rope_theta: float = 10_000.0,
+        dropout: float = 0.0,
+        tie_embeddings: bool = False,
+    ) -> None:
         """
         Initializes the Transformer model.
 
@@ -34,16 +48,45 @@ class Transformer(nn.Module):
         super().__init__()
         self.context_length = context_length
         self.N_BLOCKS = N_BLOCKS
+        self.architecture = architecture
         # Opt-in activation (gradient) checkpointing; off by default so behaviour and
         # numerics are unchanged unless a caller explicitly turns it on (e.g. the
         # pretraining script's --grad-checkpointing flag to save VRAM). See issue #5.
         self.gradient_checkpointing = False
         self.token_embed = nn.Embedding(vocab_size, n_embed)
-        self.position_embed = nn.Embedding(context_length, n_embed)
-        self.attn_blocks = nn.ModuleList([Block(n_head, n_embed, context_length) for _ in range(N_BLOCKS)])
-        self.layer_norm = nn.LayerNorm(n_embed)
-        self.lm_head = nn.Linear(n_embed, vocab_size)
-        self.register_buffer('pos_idxs', torch.arange(context_length))
+        if architecture == "legacy":
+            self.position_embed = nn.Embedding(context_length, n_embed)
+            self.attn_blocks = nn.ModuleList([Block(n_head, n_embed, context_length) for _ in range(N_BLOCKS)])
+            self.layer_norm = nn.LayerNorm(n_embed)
+            self.lm_head = nn.Linear(n_embed, vocab_size)
+            self.register_buffer('pos_idxs', torch.arange(context_length))
+        elif architecture == "modern":
+            n_kv_head = n_kv_head or n_head
+            intermediate_size = intermediate_size or int(8 * n_embed / 3)
+            self.attn_blocks = nn.ModuleList([
+                ModernBlock(n_head, n_embed, n_kv_head, intermediate_size, rope_theta, dropout)
+                for _ in range(N_BLOCKS)
+            ])
+            self.layer_norm = RMSNorm(n_embed)
+            self.lm_head = nn.Linear(n_embed, vocab_size, bias=False)
+            self.apply(self._init_weights)
+            if tie_embeddings:
+                self.lm_head.weight = self.token_embed.weight
+        else:
+            raise ValueError(f"Unknown architecture: {architecture!r}")
+
+    @staticmethod
+    def _init_weights(module: nn.Module) -> None:
+        if isinstance(module, (nn.Linear, nn.Embedding)):
+            nn.init.normal_(module.weight, mean=0.0, std=0.02)
+            if isinstance(module, nn.Linear) and module.bias is not None:
+                nn.init.zeros_(module.bias)
+
+    def num_parameters(self, trainable_only: bool = False) -> int:
+        params = self.parameters()
+        if trainable_only:
+            params = (p for p in params if p.requires_grad)
+        return sum(p.numel() for p in params)
 
     def _pre_attn_pass(self, idx: torch.Tensor) -> torch.Tensor:
         """
@@ -56,9 +99,13 @@ class Transformer(nn.Module):
             torch.Tensor: Sum of token and position embeddings.
         """
         B, T = idx.shape
+        if T > self.context_length:
+            raise ValueError(f"Sequence length {T} exceeds context_length {self.context_length}")
         tok_embedding = self.token_embed(idx)
-        pos_embedding = self.position_embed(self.pos_idxs[:T])
-        return tok_embedding + pos_embedding
+        if self.architecture == "legacy":
+            pos_embedding = self.position_embed(self.pos_idxs[:T])
+            return tok_embedding + pos_embedding
+        return tok_embedding
 
     def forward_hidden(self, idx: torch.Tensor) -> torch.Tensor:
         """
